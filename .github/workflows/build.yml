@@ -28,6 +28,15 @@ jobs:
           xcodebuild -version
           test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 26.3'
 
+      - name: Ensure Metal Toolchain is available
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! xcrun --sdk iphoneos metal --version >/dev/null 2>&1; then
+            xcodebuild -downloadComponent metalToolchain
+          fi
+          xcrun --sdk iphoneos metal --version
+
       - name: Create canonical source directory
         run: |
           set -euo pipefail
@@ -73,19 +82,6 @@ jobs:
           config.write_text(json.dumps(values, indent=4) + '\n')
           PY
 
-      - name: Regenerate provisioning profiles for bundle id
-        run: |
-          set -euo pipefail
-          cd /Users/Shared/telegram-ios
-
-          # 备份原始 profiles，然后根据 appstore-configuration.json 重新生成
-          cp -R build-system/fake-codesigning/profiles build-system/fake-codesigning/profiles-backup
-          python3 build-system/Make/RegenerateProfilesForBundleId.py \
-            --configurationPath=build-system/appstore-configuration.json \
-            --sourceProfiles=build-system/fake-codesigning/profiles-backup \
-            --destinationProfiles=build-system/fake-codesigning/profiles \
-            --certsPath=build-system/fake-codesigning/certs
-
       - name: Build the App
         run: |
           set -euo pipefail
@@ -107,13 +103,13 @@ jobs:
           echo "BUILD_NUMBER=$(echo $BUILD_NUMBER)" >> $GITHUB_ENV
           echo "APP_VERSION=$(echo $APP_VERSION)" >> $GITHUB_ENV
 
-          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
           python3 -u build-system/Make/Make.py \
             --overrideXcodeVersion \
             --bazelUserRoot="$BAZEL_USER_ROOT" \
             build \
             --configurationPath="build-system/appstore-configuration.json" \
-            --codesigningInformationPath=build-system/fake-codesigning \
+            --xcodeManagedCodesigning \
+            --disableProvisioningProfiles \
             --configuration=release_arm64 \
             --buildNumber="$BUILD_NUMBER"
 
@@ -148,6 +144,7 @@ jobs:
         run: |
           IPA=/Users/Shared/telegram-ios/build/artifacts/Telegram.ipa
           unzip -tq "$IPA"
+          if unzip -Z1 "$IPA" | grep -E '/embedded\.mobileprovision$'; then exit 1; fi
           CORE=$(unzip -Z1 "$IPA" | grep '/TelegramCoreFramework.framework/TelegramCoreFramework$' | head -1)
           test -n "$CORE"
           unzip -p "$IPA" "$CORE" > "$RUNNER_TEMP/MimosaTelegramCore"

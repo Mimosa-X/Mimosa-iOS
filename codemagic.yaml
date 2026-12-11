@@ -25,7 +25,7 @@ workflows:
       script: |
         set -euo pipefail
         if ! xcrun --sdk iphoneos metal --version >/dev/null 2>&1; then
-          xcodebuild -downloadComponent MetalToolchain
+          xcodebuild -downloadComponent metalToolchain
         fi
         xcrun --sdk iphoneos metal --version
     - name: Create canonical source directory
@@ -49,13 +49,6 @@ workflows:
         values.update(api_id=api_id, api_hash=api_hash)
         config.write_text(json.dumps(values, indent=4) + '\n')
         PY
-    - name: Regenerate provisioning profiles for bundle id
-      script: "set -euo pipefail\ncd /Users/Shared/telegram-ios\n\n# \u5907\u4EFD\u539F\
-        \u59CB profiles\uFF0C\u7136\u540E\u6839\u636E appstore-configuration.json\
-        \ \u91CD\u65B0\u751F\u6210\ncp -R build-system/fake-codesigning/profiles build-system/fake-codesigning/profiles-backup\n\
-        python3 build-system/Make/RegenerateProfilesForBundleId.py \\\n  --configurationPath=build-system/appstore-configuration.json\
-        \ \\\n  --sourceProfiles=build-system/fake-codesigning/profiles-backup \\\n\
-        \  --destinationProfiles=build-system/fake-codesigning/profiles \\\n  --certsPath=build-system/fake-codesigning/certs\n"
     - name: Build the App
       script: "export GITHUB_ENV=\"$CM_ENV\"\nset -euo pipefail\n\n# source code paths\
         \ are included in the final binary, so we need to make them stable across\
@@ -66,15 +59,15 @@ workflows:
         app\"]);')\nexport COMMIT_COUNT=$(git rev-list --count HEAD)\nexport COMMIT_COUNT=\"\
         $(($COMMIT_COUNT+$BUILD_NUMBER_OFFSET))\"\nexport BUILD_NUMBER=\"$COMMIT_COUNT\"\
         \necho \"BUILD_NUMBER=$(echo $BUILD_NUMBER)\" >> $GITHUB_ENV\necho \"APP_VERSION=$(echo\
-        \ $APP_VERSION)\" >> $GITHUB_ENV\n\npython3 build-system/Make/ImportCertificates.py\
-        \ --path build-system/fake-codesigning/certs\npython3 -u build-system/Make/Make.py\
-        \ \\\n  --overrideXcodeVersion \\\n  --bazelUserRoot=\"$BAZEL_USER_ROOT\"\
-        \ \\\n  build \\\n  --configurationPath=\"build-system/appstore-configuration.json\"\
-        \ \\\n  --codesigningInformationPath=build-system/fake-codesigning \\\n  --configuration=release_arm64\
-        \ \\\n  --buildNumber=\"$BUILD_NUMBER\"\n\n# collect ipa - \u4FEE\u590D\u8DEF\
-        \u5F84\nOUTPUT_PATH=\"build/artifacts\"\nrm -rf \"$OUTPUT_PATH\"\nmkdir -p\
-        \ \"$OUTPUT_PATH\"\n\n# \u5C1D\u8BD5\u591A\u4E2A\u53EF\u80FD\u7684\u8DEF\u5F84\
-        \nIPA_FOUND=0\nfor f in bazel-bin/Telegram/Telegram.ipa \\\n         bazel-out/applebin_ios-ios_arm64-opt-ST-*/bin/Telegram/Telegram.ipa\
+        \ $APP_VERSION)\" >> $GITHUB_ENV\n\npython3 -u build-system/Make/Make.py \\\
+        \n  --overrideXcodeVersion \\\n  --bazelUserRoot=\"$BAZEL_USER_ROOT\" \\\n\
+        \  build \\\n  --configurationPath=\"build-system/appstore-configuration.json\"\
+        \ \\\n  --xcodeManagedCodesigning \\\n  --disableProvisioningProfiles \\\n\
+        \  --configuration=release_arm64 \\\n  --buildNumber=\"$BUILD_NUMBER\"\n\n\
+        # collect ipa - \u4FEE\u590D\u8DEF\u5F84\nOUTPUT_PATH=\"build/artifacts\"\n\
+        rm -rf \"$OUTPUT_PATH\"\nmkdir -p \"$OUTPUT_PATH\"\n\n# \u5C1D\u8BD5\u591A\
+        \u4E2A\u53EF\u80FD\u7684\u8DEF\u5F84\nIPA_FOUND=0\nfor f in bazel-bin/Telegram/Telegram.ipa\
+        \ \\\n         bazel-out/applebin_ios-ios_arm64-opt-ST-*/bin/Telegram/Telegram.ipa\
         \ \\\n         bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa;\
         \ do\n  if [ -f \"$f\" ]; then\n    echo \"Found IPA at: $f\"\n    cp \"$f\"\
         \ \"$OUTPUT_PATH/\"\n    IPA_FOUND=1\n    break\n  fi\ndone\n\nif [ $IPA_FOUND\
@@ -86,6 +79,7 @@ workflows:
       script: |
         IPA=/Users/Shared/telegram-ios/build/artifacts/Telegram.ipa
         unzip -tq "$IPA"
+        if unzip -Z1 "$IPA" | grep -E '/embedded[.]mobileprovision$'; then exit 1; fi
         CORE=$(unzip -Z1 "$IPA" | grep '/TelegramCoreFramework.framework/TelegramCoreFramework$' | head -1)
         test -n "$CORE"
         unzip -p "$IPA" "$CORE" > "$TMPDIR/MimosaTelegramCore"
