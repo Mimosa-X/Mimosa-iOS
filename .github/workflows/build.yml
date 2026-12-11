@@ -1,8 +1,9 @@
-name: CI
+name: Mimosa iOS IPA
 
 on:
   push:
-    branches: [ master ]
+    branches: [mimosa-telesrv]
+    paths-ignore: ["**.md"]
 
   workflow_dispatch:
 
@@ -12,10 +13,11 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
+    timeout-minutes: 120
 
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
         with:
           submodules: 'recursive'
           fetch-depth: '0'
@@ -102,74 +104,27 @@ jobs:
             exit 1
           fi
 
-          # collect dsym - 修复路径
-          mkdir -p build/DSYMs
-          
-          # 从 bazel-bin 收集 dSYM
-          if [ -d "bazel-bin/Telegram" ]; then
-            for f in bazel-bin/Telegram/*.dSYM; do
-              if [ -d "$f" ]; then
-                echo "Copying dSYM: $f"
-                cp -R "$f" build/DSYMs/
-              fi
-            done
-          fi
-          
-          # 如果 bazel-bin 没有，从 bazel-out 找
-          if [ -z "$(ls -A build/DSYMs 2>/dev/null)" ]; then
-            for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/*.dSYM; do
-              if [ -d "$f" ]; then
-                echo "Copying dSYM from bazel-out: $f"
-                cp -R "$f" build/DSYMs/
-              fi
-            done
-          fi
-          
-          # 检查是否有 dSYM
-          if [ -z "$(ls -A build/DSYMs 2>/dev/null)" ]; then
-            echo "WARNING: No dSYM files found!"
-          else
-            echo "Found dSYM files:"
-            ls -la build/DSYMs/
-          fi
-          
-          zip -r "./$OUTPUT_PATH/Telegram.DSYMs.zip" build/DSYMs 1>/dev/null
-          
-          echo "Build artifacts collected successfully!"
-          echo "Contents of $OUTPUT_PATH:"
-          ls -la "$OUTPUT_PATH/"
+      - name: Check packaged configuration
+        run: |
+          IPA=/Users/Shared/telegram-ios/build/artifacts/Telegram.ipa
+          unzip -tq "$IPA"
+          CORE=$(unzip -Z1 "$IPA" | grep '/TelegramCoreFramework.framework/TelegramCoreFramework$' | head -1)
+          test -n "$CORE"
+          unzip -p "$IPA" "$CORE" > "$RUNNER_TEMP/MimosaTelegramCore"
+          grep -aFq '48.102.1.123' "$RUNNER_TEMP/MimosaTelegramCore"
+          if grep -aFq '154.36.167.246' "$RUNNER_TEMP/MimosaTelegramCore"; then exit 1; fi
 
-      - name: Create Release
-        id: create_release
-        uses: actions/create-release@v1
+      - name: Publish IPA
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: build-${{ env.BUILD_NUMBER }}
-          release_name: Telegram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
-          body: |
-            An unsigned build of Telegram for iOS ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
-          draft: false
-          prerelease: false
-
-      - name: Upload Release IPA
-        id: upload-release-ipa 
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: /Users/Shared/telegram-ios/build/artifacts/Telegram.ipa
-          asset_name: Telegram.ipa
-          asset_content_type: application/zip
-
-      - name: Upload Release DSYM
-        id: upload-release-dsym 
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: /Users/Shared/telegram-ios/build/artifacts/Telegram.DSYMs.zip
-          asset_name: Telegram.DSYMs.zip
-          asset_content_type: application/zip
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          IPA=/Users/Shared/telegram-ios/build/artifacts/Telegram.ipa
+          export MIMOSA_IPA="Mimosa-${APP_VERSION}-${GITHUB_RUN_NUMBER}-unsigned.ipa"
+          cp "$IPA" "$RUNNER_TEMP/$MIMOSA_IPA"
+          cd "$RUNNER_TEMP"
+          shasum -a 256 "$MIMOSA_IPA" > "$MIMOSA_IPA.sha256"
+          gh release create "mimosa-telesrv-${GITHUB_RUN_NUMBER}" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Mimosa iOS ${APP_VERSION}, build ${GITHUB_RUN_NUMBER}" \
+            --notes "Configured for the private Mimosa/telesrv network at 48.102.1.123:2398 (DC 2). The IPA requires signing before installing on an iPhone." \
+            "$MIMOSA_IPA" "$MIMOSA_IPA.sha256"
