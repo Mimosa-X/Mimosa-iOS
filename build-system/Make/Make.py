@@ -658,6 +658,30 @@ def resolve_watch_provisioning_profile(arguments, base_path):
     return None
 
 
+def allow_unsigned_ios_bundle_packaging(base_path):
+    # rules_apple's disable_legacy_signing feature disables signing but still
+    # adds a mandatory profile embedding action on device builds. For explicit
+    # unsigned packaging only, omit that action when no profile is provided.
+    rules = os.path.join(base_path, 'build-system/bazel-rules/rules_apple/apple/internal/ios_rules.bzl')
+    with open(rules, encoding='utf-8') as file:
+        text = file.read()
+    original = (
+        '    if platform_prerequisites.platform.is_device:\n'
+        '        processor_partials.append(\n'
+        '            partials.provisioning_profile_partial(\n'
+    )
+    patched = original.replace(
+        'platform_prerequisites.platform.is_device:',
+        'platform_prerequisites.platform.is_device and "disable_legacy_signing" not in features:',
+    )
+    if text.count(patched) == 6 and original not in text:
+        return
+    if text.count(original) != 6 or patched in text:
+        raise RuntimeError('Unexpected rules_apple revision for unsigned iOS bundle packaging')
+    with open(rules, 'w', encoding='utf-8') as file:
+        file.write(text.replace(original, patched))
+
+
 def build(bazel, arguments):
     bazel_command_line = BazelCommandLine(
         bazel=bazel,
@@ -682,6 +706,9 @@ def build(bazel, arguments):
     )
 
     if arguments.disableProvisioningProfiles:
+        if arguments.embedWatchApp:
+            raise ValueError('Unsigned iOS packaging does not support embedding the watch app')
+        allow_unsigned_ios_bundle_packaging(os.getcwd())
         bazel_command_line.set_disable_provisioning_profiles()
 
     bazel_command_line.set_configuration(arguments.configuration)
