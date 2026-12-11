@@ -528,7 +528,7 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
             
             let seedAddressList: [Int: [String]]
             seedAddressList = [
-                1: ["154.36.167.246"]
+                2: ["48.102.1.123"]
             ]
             
             for (id, ips) in seedAddressList {
