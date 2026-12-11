@@ -1,15 +1,10 @@
 name: Mimosa iOS IPA
 
 on:
-  push:
-    branches: [mimosa-telesrv]
-    paths-ignore: ["**.md"]
-
   workflow_dispatch:
 
-# 关键：添加权限
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -21,6 +16,7 @@ jobs:
         with:
           submodules: 'recursive'
           fetch-depth: '0'
+          persist-credentials: false
 
       - name: Set active Xcode path
         run: |
@@ -29,7 +25,7 @@ jobs:
 
       - name: Create canonical source directory
         run: |
-          set -x
+          set -euo pipefail
           sudo mkdir -p /Users/Shared
           cp -R $GITHUB_WORKSPACE /Users/Shared/
           mv /Users/Shared/$(basename $GITHUB_WORKSPACE) /Users/Shared/telegram-ios
@@ -55,7 +51,7 @@ jobs:
 
       - name: Regenerate provisioning profiles for bundle id
         run: |
-          set -x
+          set -euo pipefail
           cd /Users/Shared/telegram-ios
 
           # 备份原始 profiles，然后根据 appstore-configuration.json 重新生成
@@ -68,7 +64,7 @@ jobs:
 
       - name: Build the App
         run: |
-          set -x
+          set -euo pipefail
 
           # source code paths are included in the final binary, so we need to make them stable across builds
           SOURCE_DIR=/Users/Shared/telegram-ios
@@ -143,19 +139,52 @@ jobs:
               print('Packaged MTProto RSA key verified')
           PY
 
-      - name: Publish IPA
-        # Do not publish an IPA with embedded personal credentials to this public fork.
-        if: ${{ false }}
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Encrypt IPA for private handover
+        shell: bash
         run: |
+          set -euo pipefail
           IPA=/Users/Shared/telegram-ios/build/artifacts/Telegram.ipa
-          export MIMOSA_IPA="Mimosa-${APP_VERSION}-${GITHUB_RUN_NUMBER}-unsigned.ipa"
-          cp "$IPA" "$RUNNER_TEMP/$MIMOSA_IPA"
-          cd "$RUNNER_TEMP"
-          shasum -a 256 "$MIMOSA_IPA" > "$MIMOSA_IPA.sha256"
-          gh release create "mimosa-telesrv-${GITHUB_RUN_NUMBER}" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "Mimosa iOS ${APP_VERSION}, build ${GITHUB_RUN_NUMBER}" \
-            --notes "Configured for the private Mimosa/telesrv network at 48.102.1.123:2398 (DC 2). The IPA requires signing before installing on an iPhone." \
-            "$MIMOSA_IPA" "$MIMOSA_IPA.sha256"
+          OPENSSL="$(brew --prefix openssl@3)/bin/openssl"
+          export IPA_DELIVERY_FILE="$RUNNER_TEMP/ipa-delivery/Mimosa-${APP_VERSION}-${GITHUB_RUN_NUMBER}-unsigned.ipa.cms"
+          CERT="$RUNNER_TEMP/mimosa-ipa-recipient.pem"
+          mkdir -p "$(dirname "$IPA_DELIVERY_FILE")"
+          cat > "$CERT" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIELTCCApWgAwIBAgIUBApjVwCaMs1SfWI5XGBdnHME+9EwDQYJKoZIhvcNAQEL
+          BQAwJjEkMCIGA1UEAwwbTWltb3NhIHByaXZhdGUgSVBBIGRlbGl2ZXJ5MB4XDTI2
+          MTIxMTE1MTcyMFoXDTI3MTIxMTE1MTcyMFowJjEkMCIGA1UEAwwbTWltb3NhIHBy
+          aXZhdGUgSVBBIGRlbGl2ZXJ5MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKC
+          AYEAp2zqhQhOMDCIw1QfrPTBuA0EMbOnZcD+Sc2x65pZnv3PuvRX8fNxLXiH85eT
+          MXE90F2YlQat1wLYhg7YeS/xAQBsYAetiqywE94N03MqS+O2bfvpfEu3btBJxC1V
+          qLMFwDHTHZ6l0KWiAUsyJpFjqRdvvuWiS9vWWV7AVeYlayE75/MTN4f9m1VEf7Sk
+          EJaLtWZkYzteFISeA54HS49xDT2GTCB1kx6PV0q6Do9/w1APQprB3oErCqWg0rOz
+          jeMBFHaHI9Z8wHF7joLcipZH6gL5nBEMtjv0RadZR/CY75dCBBmP1O/z+rMi0bJs
+          njzsoQqI6hdB9fw4j3y6FbSVd4AjSuKb0DfXYYVznSqCXjWwXk+m2nkOzVk64O+j
+          5raPs4tcg9JCK39oBQMDbtG8Si9KLsXKtmKWm6KXUmTmlWULy1/+4jlTg/Q/F07Q
+          NJUpaQ4cghtWqrGgbD3/0dHpDe/+II2whiYuh0xiuTI5Dg3n1LKttYyTw9Rvtt9e
+          QXXtAgMBAAGjUzBRMB0GA1UdDgQWBBT7PviHNwA/Pt/gjX0GQOyrV4Wk9zAfBgNV
+          HSMEGDAWgBT7PviHNwA/Pt/gjX0GQOyrV4Wk9zAPBgNVHRMBAf8EBTADAQH/MA0G
+          CSqGSIb3DQEBCwUAA4IBgQAWued+GHnHh5L4fro7zsUD6aD3EyRlNZnzVgS617Fi
+          Vb00clBb5GhSu+95F8oUKreND+xBN/2zysaGxd0ORAWFK2bUGs/ChI3FSoL6PI+Z
+          khQdt9ey9sIBkrw2bU3CuuqAVGKYd2wcrbIZfOf2CSgdDQgmkxnF5vgrJulwILez
+          XogpI1053TS1CVtqgYcewzPKkcPJnK77j0cWVE0nU4GYeCaMBKBwfy/DBFn1dy6P
+          CSohs/ipX1NjemRmX4vdijZ4dM0pOZMJntd2M7VqbjCB6/jJHsOoOeHp9csNRas5
+          OUDuRWPK7m+pTBUTxVattX51qSHxtYfwD8Kvy7GBlIsRWAsp1t+lzZtghyxjJXuM
+          2g6iCjzUrlWUPhaVLopgevb4LckF1M6n0NJzO2HfdC0ZASwwCLK6XnbEvoKzYzxi
+          hbdOQQ32ACizs1F/hePftASWiEtvDTMzlN3hgaPch+RYjzDBavn6j2XWvDup3EOF
+          zu0TE0EKQBLGxzMui6EhLXs=
+          -----END CERTIFICATE-----
+          PEM
+          "$OPENSSL" cms -encrypt -binary -aes-256-gcm -in "$IPA" -outform DER -out "$IPA_DELIVERY_FILE" \
+            -recip "$CERT" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+          test -s "$IPA_DELIVERY_FILE"
+          echo "IPA_DELIVERY_FILE=$IPA_DELIVERY_FILE" >> "$GITHUB_ENV"
+
+      - name: Upload encrypted IPA only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mimosa-ipa-encrypted
+          path: ${{ env.IPA_DELIVERY_FILE }}
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
