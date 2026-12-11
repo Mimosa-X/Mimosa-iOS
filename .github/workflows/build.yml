@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 120
 
     steps:
@@ -18,10 +18,15 @@ jobs:
           fetch-depth: '0'
           persist-credentials: false
 
-      - name: Set active Xcode path
+      - name: Select Xcode 26.3
+        shell: bash
         run: |
-          XCODE_VERSION=$(cat versions.json | python3 -c 'import json,sys;obj=json.load(sys.stdin);print(obj["xcode"]);')
-          sudo xcode-select -s /Applications/Xcode_$XCODE_VERSION.app/Contents/Developer
+          set -euo pipefail
+          XCODE_PATH=/Applications/Xcode_26.3.app
+          test -d "$XCODE_PATH/Contents/Developer"
+          sudo xcode-select -s "$XCODE_PATH"
+          xcodebuild -version
+          test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 26.3'
 
       - name: Create canonical source directory
         run: |
@@ -85,6 +90,7 @@ jobs:
 
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
           python3 -u build-system/Make/Make.py \
+            --overrideXcodeVersion \
             --bazelUserRoot="$BAZEL_USER_ROOT" \
             build \
             --configurationPath="build-system/appstore-configuration.json" \
