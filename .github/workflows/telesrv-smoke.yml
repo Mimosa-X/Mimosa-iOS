@@ -1,0 +1,35 @@
+name: Mimosa public endpoint check
+on:
+  push:
+    branches: [mimosa-telesrv-linux]
+    paths: ['.github/workflows/telesrv-smoke.yml']
+permissions: {}
+jobs:
+  tcp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm public MTProto endpoint and RSA fingerprint
+        run: |
+          python3 -m venv "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe/bin/pip" -q install Telethon==1.42.0
+          "$RUNNER_TEMP/probe/bin/python" - <<'PY'
+          import asyncio, secrets, logging
+          from telethon.network.connection import ConnectionTcpAbridged
+          from telethon.network.mtprotoplainsender import MTProtoPlainSender
+          from telethon.tl.functions import ReqPqMultiRequest
+          class Loggers:
+              def __getitem__(self, k): return logging.getLogger(k)
+          async def main():
+              conn=ConnectionTcpAbridged('48.102.1.123',2398,2,loggers=Loggers())
+              await conn.connect(timeout=8)
+              try:
+                  nonce=int.from_bytes(secrets.token_bytes(16),'little',signed=True)
+                  response=await MTProtoPlainSender(conn,loggers=Loggers()).send(ReqPqMultiRequest(nonce))
+                  assert response.nonce==nonce
+                  assert -2905897173724208018 in response.server_public_key_fingerprints
+                  print('Public MTProto endpoint returned the expected RSA fingerprint')
+              finally:
+                  await conn.disconnect()
+          asyncio.run(asyncio.wait_for(main(),15))
+          PY

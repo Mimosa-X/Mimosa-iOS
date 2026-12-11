@@ -1,0 +1,38 @@
+name: Mimosa telesrv Linux
+on:
+  push:
+    branches: [mimosa-telesrv-linux]
+    paths: ['.github/workflows/telesrv.yml']
+permissions:
+  contents: write
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.0'
+          cache: false
+      - name: Fetch and build pinned telesrv
+        env:
+          CGO_ENABLED: '0'
+          GOMAXPROCS: '2'
+        run: |
+          set -euo pipefail
+          src=1b3ba1e030b1d26254e37bb6f8b069ee2dcd6b92
+          mkdir -p "$RUNNER_TEMP/telesrv-src"
+          curl -fsSL --retry 3 "https://codeload.github.com/Mimosa-X/Mimosa-server-tsgo/tar.gz/$src" | tar -xz --strip-components=1 -C "$RUNNER_TEMP/telesrv-src"
+          cd "$RUNNER_TEMP/telesrv-src"
+          go build -p 2 -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/telesrv" ./cmd/telesrv
+          cd "$RUNNER_TEMP"
+          shasum -a 256 telesrv > telesrv.sha256
+      - name: Publish server build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release create "mimosa-telesrv-linux-${GITHUB_RUN_NUMBER}" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Mimosa telesrv Linux x86_64" --notes 'Compiled from Mimosa-X/Mimosa-server-tsgo@1b3ba1e. No server configuration or keys are included.' \
+            telesrv telesrv.sha256
