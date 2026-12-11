@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 120
 
     steps:
@@ -113,6 +113,16 @@ jobs:
           unzip -p "$IPA" "$CORE" > "$RUNNER_TEMP/MimosaTelegramCore"
           grep -aFq '48.102.1.123' "$RUNNER_TEMP/MimosaTelegramCore"
           if grep -aFq '154.36.167.246' "$RUNNER_TEMP/MimosaTelegramCore"; then exit 1; fi
+
+          python3 - "$IPA" <<'PY'
+          import base64, hashlib, re, sys, zipfile
+          expected = 'dc42db82c4ea3069420d2f2ab6fb6f547f21a053f537e0173a1365abbe92917b'
+          with zipfile.ZipFile(sys.argv[1]) as ipa:
+              name, = (n for n in ipa.namelist() if n.endswith('/MtProtoKitFramework.framework/MtProtoKitFramework'))
+              keys = re.findall(rb'-----BEGIN RSA PUBLIC KEY-----\s*([A-Za-z0-9+/=\r\n]+)-----END RSA PUBLIC KEY-----', ipa.read(name))
+              assert any(hashlib.sha256(base64.b64decode(key)).hexdigest() == expected for key in keys), 'Configured RSA key not found in IPA'
+              print('Packaged MTProto RSA key verified')
+          PY
 
       - name: Publish IPA
         env:
