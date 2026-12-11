@@ -26,8 +26,15 @@ workflows:
         set -euo pipefail
         if ! xcrun --sdk iphoneos metal --version >/dev/null 2>&1; then
           xcodebuild -downloadComponent metalToolchain
+          xcrun --kill-cache
         fi
-        xcrun --sdk iphoneos metal --version
+        if ! xcrun --sdk iphoneos metal --version; then
+          TOOLCHAINS="$(xcodebuild -showComponent metalToolchain | sed -n 's/^[[:space:]]*Toolchain Identifier: //p' | head -n 1)"
+          case "$TOOLCHAINS" in com.apple.dt.toolchain.Metal.*) ;; *) exit 1 ;; esac
+          export TOOLCHAINS
+          xcrun --sdk iphoneos metal --version
+          printf 'TOOLCHAINS=%s\n' "$TOOLCHAINS" >> "$CM_ENV"
+        fi
     - name: Create canonical source directory
       script: |
         set -euo pipefail

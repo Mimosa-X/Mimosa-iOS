@@ -314,6 +314,9 @@ class BazelCommandLine:
                 '--disk_cache={path}'.format(path=self.cache_dir)
             ]
 
+        if os.environ.get('TOOLCHAINS'):
+            combined_arguments += ['--action_env=TOOLCHAINS']
+
         combined_arguments += self.configuration_args
         if self.profile_swift:
             combined_arguments += ['--config=swift_profile']
