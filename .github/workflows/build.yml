@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 120
 
     steps:
@@ -34,6 +34,25 @@ jobs:
           sudo mkdir -p /Users/Shared
           cp -R $GITHUB_WORKSPACE /Users/Shared/
           mv /Users/Shared/$(basename $GITHUB_WORKSPACE) /Users/Shared/telegram-ios
+
+      - name: Select the Intel Bazel checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          cd /Users/Shared/telegram-ios
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path('versions.json')
+          values = json.loads(p.read_text())
+          version, _ = values['bazel'].split(':', 1)
+          if version != '8.4.2':
+              raise SystemExit('Update the pinned Intel Bazel checksum for this version')
+          # https://releases.bazel.build/8.4.2/release/bazel-8.4.2-darwin-x86_64.sha256
+          values['bazel'] = version + ':ce73346274c379f77880db8bd8b9c8569885fe56f19386173760949da9078df0'
+          p.write_text(json.dumps(values, indent=4) + '\n')
+          PY
 
       - name: Set Telegram API credentials for this build
         env:
