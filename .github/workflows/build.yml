@@ -34,6 +34,25 @@ jobs:
           cp -R $GITHUB_WORKSPACE /Users/Shared/
           mv /Users/Shared/$(basename $GITHUB_WORKSPACE) /Users/Shared/telegram-ios
 
+      - name: Set Telegram API credentials for this build
+        env:
+          MIMOSA_API_ID: ${{ secrets.MIMOSA_API_ID }}
+          MIMOSA_API_HASH: ${{ secrets.MIMOSA_API_HASH }}
+        run: |
+          cd /Users/Shared/telegram-ios
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          config = Path('build-system/appstore-configuration.json')
+          api_id = os.environ.get('MIMOSA_API_ID', '').strip()
+          api_hash = os.environ.get('MIMOSA_API_HASH', '').strip()
+          if not re.fullmatch(r'[1-9][0-9]*', api_id) or not re.fullmatch(r'[0-9a-fA-F]{32}', api_hash):
+              raise SystemExit('Missing or invalid Mimosa API credentials')
+          values = json.loads(config.read_text())
+          values.update(api_id=api_id, api_hash=api_hash)
+          config.write_text(json.dumps(values, indent=4) + '\n')
+          PY
+
       - name: Regenerate provisioning profiles for bundle id
         run: |
           set -x
@@ -125,6 +144,8 @@ jobs:
           PY
 
       - name: Publish IPA
+        # Do not publish an IPA with embedded personal credentials to this public fork.
+        if: ${{ false }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
