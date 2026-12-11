@@ -84,6 +84,7 @@ workflows:
         \ || echo \"No ipa found\"\n  exit 1\nfi\n"
     - name: Check packaged configuration
       script: |
+        set -euo pipefail
         IPA=/Users/Shared/telegram-ios/build/artifacts/Telegram.ipa
         unzip -tq "$IPA"
         if unzip -Z1 "$IPA" | grep -E '/embedded[.]mobileprovision$'; then exit 1; fi

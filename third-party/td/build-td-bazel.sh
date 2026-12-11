@@ -19,10 +19,11 @@ options="$options -DIOS_DEPLOYMENT_TARGET=13.0"
 
 cd "$BUILD_DIR"
 
+# Bazel actions use a sanitized PATH; TDLib must not launch Homebrew ccache.
 # Generate source files
 mkdir native-build
 cd native-build
-cmake -DTD_GENERATE_SOURCE_FILES=ON ../td
+cmake -DCCACHE_FOUND=OFF -DTD_GENERATE_SOURCE_FILES=ON ../td
 cmake --build . -- -j$(sysctl -n hw.ncpu)
 cd ..
 
@@ -53,5 +54,5 @@ echo "set(CMAKE_SYSTEM_NAME Darwin)" >> toolchain.cmake
 echo "set(CMAKE_SYSTEM_PROCESSOR aarch64)" >> toolchain.cmake
 echo "set(CMAKE_C_COMPILER $(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang)" >> toolchain.cmake
 
-cmake -G"Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE=toolchain.cmake -DCMAKE_OSX_SYSROOT=${IOS_SYSROOT[0]} ../td $options
+cmake -DCCACHE_FOUND=OFF -G"Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE=toolchain.cmake -DCMAKE_OSX_SYSROOT=${IOS_SYSROOT[0]} ../td $options
 make tde2e -j$(sysctl -n hw.ncpu)
