@@ -297,7 +297,7 @@ class BazelCommandLine:
             combined_arguments += ['--spawn_strategy=sandboxed']
 
         if self.disable_provisioning_profiles:
-            combined_arguments += ['--//Telegram:disableProvisioningProfiles']
+            combined_arguments += ['--//Telegram:disableProvisioningProfiles', '--features=disable_legacy_signing']
 
         combined_arguments += self.common_args
         combined_arguments += self.common_build_args
@@ -678,6 +678,9 @@ def build(bazel, arguments):
         additional_codesigning_output_path=None
     )
 
+    if arguments.disableProvisioningProfiles:
+        bazel_command_line.set_disable_provisioning_profiles()
+
     bazel_command_line.set_configuration(arguments.configuration)
     if arguments.embedWatchApp:
         if arguments.configuration in ('debug_arm64', 'release_arm64'):
@@ -1038,6 +1041,11 @@ if __name__ == '__main__':
         metavar='number'
     )
     add_project_and_build_common_arguments(buildParser)
+    buildParser.add_argument(
+        '--disableProvisioningProfiles',
+        action='store_true',
+        help='Package an unsigned IPA without embedded profiles for later signing.'
+    )
     buildParser.add_argument(
         '--configuration',
         choices=[
