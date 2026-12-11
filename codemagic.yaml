@@ -21,6 +21,13 @@ workflows:
         test "$(git rev-parse --is-shallow-repository)" = false || git fetch --unshallow origin
         git submodule sync --recursive
         git submodule update --init --recursive --jobs 4
+    - name: Ensure Metal Toolchain is available
+      script: |
+        set -euo pipefail
+        if ! xcrun --sdk iphoneos metal --version >/dev/null 2>&1; then
+          xcodebuild -downloadComponent MetalToolchain
+        fi
+        xcrun --sdk iphoneos metal --version
     - name: Create canonical source directory
       script: |
         set -euo pipefail
